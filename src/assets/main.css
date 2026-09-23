@@ -7,6 +7,9 @@
   :where(.toggle):has(:focus-visible) {
     outline-offset: 0;
   }
+  .input, .select, .textarea {
+    outline-color: oklch(from var(--color-primary) calc(l + 0.1) c h);
+  }
 }
 
 #app {
