@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
-import { Icon } from "@iconify/vue";
+import { Icon, buildIcon, getIcon, loadIcons } from "@iconify/vue";
 import type { MediaFile } from "@/types/file-system";
 import MediaCard from "./MediaCard.vue";
 import { useVirtualList, useElementSize } from "@vueuse/core";
@@ -55,6 +55,110 @@ const formatDate = (timestamp: number) => {
   return d.toLocaleString();
 };
 
+// Icons used by the lightbox info panel. They are injected as raw SVG markup,
+// so the icon data is preloaded and rendered through the Iconify builder.
+const COPY_ICONS = {
+  fileName: "heroicons-outline:document-duplicate",
+  filePath: "heroicons-outline:clipboard-copy",
+  copied: "heroicons-outline:check",
+} as const;
+
+let copyIconsPromise: Promise<void> | null = null;
+
+const ensureCopyIcons = () => {
+  copyIconsPromise ??= new Promise<void>((resolve) => {
+    // Never let a slow icon request delay opening the lightbox; the buttons
+    // fall back to a text label and pick up the icons on the next open.
+    const timeoutId = setTimeout(resolve, 1500);
+    loadIcons(Object.values(COPY_ICONS), () => {
+      clearTimeout(timeoutId);
+      resolve();
+    });
+  });
+  return copyIconsPromise;
+};
+
+const HTML_ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (char) => HTML_ENTITIES[char] ?? char);
+
+const buildIconHtml = (name: string, size = 14, fallback = "") => {
+  const iconData = getIcon(name);
+  if (!iconData) {
+    return fallback ? `<span class="text-xs">${escapeHtml(fallback)}</span>` : "";
+  }
+  const { attributes, body } = buildIcon(iconData, { width: size, height: size });
+  const attrs = Object.entries(attributes)
+    .map(([key, value]) => `${key}="${String(value)}"`)
+    .join(" ");
+  return `<svg ${attrs}>${body}</svg>`;
+};
+
+const copyButtonClass =
+  "shrink-0 p-1 rounded cursor-pointer hover:bg-black/10 transition-colors leading-none";
+
+const buildMetaHtml = (resolution: string, size: string, date: string) => `
+            <div class="whitespace-nowrap">分辨率: ${resolution}</div>
+            <div class="whitespace-nowrap">大小: ${size}</div>
+            <div class="whitespace-nowrap">日期: ${date}</div>
+          `;
+
+// GLightbox rewrites the whole description when the mobile "See more" link is
+// expanded, so the rendered metadata row is cached to be restored afterwards.
+const slideMetaCache = new Map<number, string>();
+
+const buildMediaInfoHtml = (file: MediaFile) => {
+  // The File System Access API never exposes the absolute OS path, so the
+  // root-relative virtual path is the most complete path we can show.
+  const fullPath = file.id;
+  const fileNameIcon = buildIconHtml(COPY_ICONS.fileName, 14, "复制");
+  const filePathIcon = buildIconHtml(COPY_ICONS.filePath, 14, "复制");
+
+  return `<div class="text-left flex flex-col gap-1 text-sm leading-tight">
+    <div class="flex items-start gap-2">
+      <span class="open-media-link cursor-pointer hover:underline font-medium break-all">${escapeHtml(file.name)}</span>
+      <button type="button" data-copy-target="name" class="${copyButtonClass}" title="复制文件名">${fileNameIcon}</button>
+    </div>
+    <div class="flex items-start gap-2 text-xs opacity-90">
+      <span data-copy-target="path" class="cursor-pointer hover:underline break-all" title="复制完整路径">${escapeHtml(fullPath)}</span>
+      <button type="button" data-copy-target="path" class="${copyButtonClass}" title="复制完整路径">${filePathIcon}</button>
+    </div>
+    <div class="media-meta flex flex-wrap items-center gap-x-5 gap-y-1 text-xs opacity-90 leading-tight">
+      <div class="whitespace-nowrap">加载中...</div>
+    </div>
+  </div>`;
+};
+
+const copyText = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (err) {
+    console.error("Failed to copy text: ", err);
+    return false;
+  }
+};
+
+const showCopiedState = (button: HTMLElement) => {
+  if (!button.hasAttribute("data-original-html")) {
+    button.setAttribute("data-original-html", button.innerHTML);
+  }
+  button.innerHTML = buildIconHtml(COPY_ICONS.copied, 14, "已复制");
+  setTimeout(() => {
+    if (document.body.contains(button)) {
+      button.innerHTML = button.getAttribute("data-original-html") || "";
+      button.removeAttribute("data-original-html");
+    }
+  }, 2000);
+};
+
 const getObjectUrlForFile = async (index: number) => {
   const existingUrl = objectUrls.get(index);
   if (existingUrl) {
@@ -72,12 +176,15 @@ const getObjectUrlForFile = async (index: number) => {
   return objectUrl;
 };
 
-const openLightbox = (index: number) => {
-  if (lgInstance) {
-    currentActiveIndex = index;
-    lgInstance.setElements(lightboxSources.value);
-    lgInstance.openAt(index);
+const openLightbox = async (index: number) => {
+  if (!lgInstance) {
+    return;
   }
+  // Make sure the copy icons are cached before the slide markup is generated
+  await ensureCopyIcons();
+  currentActiveIndex = index;
+  lgInstance.setElements(lightboxSources.value);
+  lgInstance.openAt(index);
 };
 
 const updateZoom = () => {
@@ -280,17 +387,7 @@ const lightboxSources = computed(() => {
       href: file.type === "image" ? transparentGif : "",
       type: file.type === "image" ? "image" : "video",
       title: "",
-      description: `<div class="text-left flex flex-col text-sm leading-tight">
-        <div class="font-medium break-all mb-1 flex items-start gap-2">
-          <span class="open-media-link cursor-pointer hover:underline">${file.name}</span>
-          <button class="copy-filename-btn p-1 hover:bg-white/20 rounded cursor-pointer shrink-0 transition-colors" title="复制文件名">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-          </button>
-        </div>
-        <div class="media-meta inline-flex items-center gap-[20px] text-xs opacity-90 leading-tight">
-          <div>加载中...</div>
-        </div>
-      </div>`,
+      description: buildMediaInfoHtml(file),
       videoProvider: file.type === "video" ? "local" : undefined,
     };
   });
@@ -317,29 +414,31 @@ onMounted(() => {
       return;
     }
 
-    const btn = target.closest(".copy-filename-btn");
-    if (btn) {
+    const copyTrigger = target.closest<HTMLElement>("[data-copy-target]");
+    if (copyTrigger) {
       e.stopPropagation();
+      e.preventDefault();
       const file = props.files[currentActiveIndex];
       if (file) {
-        navigator.clipboard
-          .writeText(file.name)
-          .then(() => {
-            if (!btn.hasAttribute("data-original-html")) {
-              btn.setAttribute("data-original-html", btn.innerHTML);
-            }
-            btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
-            setTimeout(() => {
-              if (document.body.contains(btn)) {
-                btn.innerHTML = btn.getAttribute("data-original-html") || "";
-                btn.removeAttribute("data-original-html");
-              }
-            }, 2000);
-          })
-          .catch((err) => {
-            console.error("Failed to copy filename: ", err);
-          });
+        const textToCopy = copyTrigger.dataset.copyTarget === "path" ? file.id : file.name;
+        const copied = await copyText(textToCopy);
+        if (copied && copyTrigger.tagName === "BUTTON") {
+          showCopiedState(copyTrigger);
+        }
       }
+      return;
+    }
+
+    if (target.closest(".desc-more")) {
+      // GLightbox replaces the description markup when expanding it; re-apply
+      // the metadata row that was rendered after the media finished loading.
+      setTimeout(() => {
+        const metaEl = document.querySelector(".gslide.current .media-meta");
+        const cachedMeta = slideMetaCache.get(currentActiveIndex);
+        if (metaEl && cachedMeta) {
+          metaEl.innerHTML = cachedMeta;
+        }
+      });
     }
   };
   document.addEventListener("click", globalClickListener);
@@ -397,13 +496,11 @@ onMounted(() => {
       const dateStr = formatDate(file.lastModified);
 
       const updateMeta = (resolution: string) => {
+        const metaHtml = buildMetaHtml(resolution, sizeStr, dateStr);
+        slideMetaCache.set(slideIndex, metaHtml);
         const metaEl = slideNode.querySelector(".media-meta");
         if (metaEl) {
-          metaEl.innerHTML = `
-            <div>分辨率: ${resolution}</div>
-            <div>大小: ${sizeStr}</div>
-            <div>日期: ${dateStr}</div>
-          `;
+          metaEl.innerHTML = metaHtml;
         }
       };
 
@@ -483,6 +580,7 @@ onMounted(() => {
       URL.revokeObjectURL(url);
     }
     objectUrls.clear();
+    slideMetaCache.clear();
     currentScale = 1;
   });
 });

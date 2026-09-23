@@ -52,5 +52,9 @@
 }
 
 .gslide-description {
-  min-width: 170px;
+  /* GLightbox caps the description to the width of the current image, which
+     squeezes the metadata card for small images. Keep a readable minimum. */
+  min-width: min(400px, 100vw);
+  /* Only applies when GLightbox did not cap the width inline. */
+  max-width: min(720px, 100vw);
 }
