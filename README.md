@@ -3,7 +3,7 @@
 A local-first, blazing-fast image and video viewer inside your web browser.
 
 **Live Demo (No backend, your files stay on your device):**
-[https://gallery-browser.tingyuan.in](https://gallery-browser.tingyuan.in)
+[https://gallery.tingyuan.nz](https://gallery.tingyuan.nz)
 
 ## Features
 
@@ -31,8 +31,6 @@ npm run dev
 npm run build
 ```
 
-### Deploy to Cloudflare Pages/Workers
+### Deploy to GitHub Pages
 
-```sh
-npm run deploy
-```
+Pushes to the `main` branch automatically build and deploy the site to GitHub Pages via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) at [https://gallery.tingyuan.nz](https://gallery.tingyuan.nz).

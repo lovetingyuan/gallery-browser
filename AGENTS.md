@@ -6,21 +6,20 @@
 
 - **项目目标**：一个本地优先（local-first）的单页应用（SPA），旨在让用户能够在浏览器中无缝浏览本地的图片和视频。
 - **核心 API**：严重依赖文件系统访问 API（File System Access API，如 `showOpenFilePicker`, `showDirectoryPicker`）以安全地访问文件，而无需将它们上传。
-- **平台**：作为 Cloudflare Worker（通过 Cloudflare Pages/Workers）部署，前端使用 Vue 3。
+- **平台**：作为静态单页应用部署到 GitHub Pages（自定义域名 `gallery.tingyuan.nz`），前端使用 Vue 3。
 - **模式**：使用组合式 API (Composition API) 以及本地优先的状态管理。没有后端存储；用户的文件系统是唯一的真实数据源 (single source of truth)。
 
 ## 2. 构建、代码检查与测试命令
 
 当你需要验证代码或运行进程时，请使用以下 CLI 命令：
 
-- **本地开发服务器**：`npm run dev` （运行 Vite + Cloudflare 本地代理）。
+- **本地开发服务器**：`npm run dev` （运行 Vite 本地开发服务器）。
 - **类型检查**：`npm run type-check` （关键步骤：必须运行此命令以捕获 TS 错误）。
 - **代码检查 (Linting)**：`npm run lint` （运行 oxlint。写完代码后运行此命令）。
 - **格式化**：`npm run format` （运行 oxfmt。不要手动挑剔格式问题；让格式化工具来处理）。
 - **生产构建**：`npm run build`
-- **预览生产环境**：`npm run preview` （构建并运行 `wrangler dev`）。
-- **部署**：`npm run deploy` （通过 wrangler 部署）。
-- **Worker 类型**：`npm run cf-typegen` （为 Cloudflare 环境生成 `worker-configuration.d.ts`）。
+- **预览生产环境**：`npm run preview` （运行 `vite preview` 预览生产构建产物）。
+- **部署**：推送到 `main` 分支后通过 GitHub Actions (`.github/workflows/deploy.yml`) 自动部署到 GitHub Pages。
 
 **测试**:
 _注意_：目前没有配置明确的单元测试运行器。如果被要求添加测试，默认使用适用于 Vue 3 生态系统的 **Vitest**。
@@ -31,8 +30,8 @@ _注意_：目前没有配置明确的单元测试运行器。如果被要求添
 - **框架**：Vue 3 (Composition API 使用 `<script setup>`)
 - **路由**：Vue Router
 - **样式**：Tailwind CSS v4 + DaisyUI v5
-- **构建工具**：Vite 配合 `@cloudflare/vite-plugin`
-- **后端/部署**：Cloudflare Workers (`server/index.ts`)
+- **构建工具**：Vite
+- **部署平台**：GitHub Pages (`.github/workflows/deploy.yml`)
 - **Linter/格式化工具**：Oxlint & Oxfmt
 
 ## 4. 代码风格与格式化规范
@@ -83,7 +82,7 @@ _注意_：目前没有配置明确的单元测试运行器。如果被要求添
 1. **先读后写**：在进行更改之前，使用你的 `read` 和 `glob` 工具来熟悉现有代码。
 2. **一个功能，一个范围**：仅专注于请求的功能。不要在受影响的文件之外执行未经请求的重构。
 3. **验证**：在完成任务之前，仔细检查它是否能构建或通过类型检查 (`npm run type-check`)。
-4. **假定本地优先**：除非明确被要求，否则不要尝试将用户文件上传到 Cloudflare Worker。文件保持在本地，并通过 `URL.createObjectURL()` 渲染。
+4. **假定本地优先**：除非明确被要求，否则不要尝试将用户文件上传到任何远程服务器。文件保持在本地，并通过 `URL.createObjectURL()` 渲染。
 5. **不要幻觉**：不要假设存在标准测试工具（如 Jest）。先检查 `package.json`。
 6. **自我纠正**：如果工具返回错误（例如 TypeScript 编译失败），请在展示给用户之前立即修复它。
 7. **Git操作**：如果你认为工作顺利完成，就按照Conventional Commits规范生成提交信息并自动提交，并且把提交信息打印出来。
